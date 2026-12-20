@@ -75,6 +75,8 @@ _NOT_SEARCH_SETTINGS = {
     # The write-time disk guard only refuses writes.
     "MEMPALACE_MIN_FREE_DISK_MB",
     "MEMPALACE_HNSW_MAX_LINK_RATIO",
+    # Chooses when the model loads, never which model.
+    "MEMPALACE_LAZY_EMBEDDER",
     # Embedding batch size changes throughput, not the vectors.
     "MEMPALACE_EMBEDDINGGEMMA_BATCH_SIZE",
     "MEMPALACE_EMBEDDINGGEMMA2_BATCH_SIZE",
