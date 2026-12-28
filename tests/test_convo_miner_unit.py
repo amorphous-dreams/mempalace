@@ -516,6 +516,23 @@ class TestEmitBounded:
 
 
 class TestDetectConvoRoom:
+    def test_configured_rooms_replace_builtin_keyword_table(self, tmp_path):
+        import json
+
+        from mempalace.config import MempalaceConfig
+
+        (tmp_path / "config.json").write_text(
+            json.dumps({"convo_rooms": [{"name": "garden", "keywords": ["orchid"]}]}),
+            encoding="utf-8",
+        )
+        config = MempalaceConfig(config_dir=str(tmp_path))
+
+        assert detect_convo_room("We discussed an orchid today.", config=config) == "garden"
+        assert (
+            detect_convo_room("We discussed the architecture pattern.", config=config) == "general"
+        )
+        assert detect_convo_room("We discussed the architecture pattern.") == "architecture"
+
     def test_technical_room(self):
         content = "Let me debug this python function and fix the code error in the api"
         assert detect_convo_room(content) == "technical"

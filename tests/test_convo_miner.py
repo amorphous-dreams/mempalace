@@ -42,6 +42,7 @@ def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp
                 "readable_extensions": [".tid"],
                 "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
                 "entity_max_len": 90,
+                "convo_rooms": [{"name": "garden", "keywords": ["remember the route"]}],
             }
         ),
         encoding="utf-8",
@@ -84,6 +85,9 @@ def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp
         "lar:///ha.ka.ba/settings" in meta.get("entities", "") for meta in stored["metadatas"]
     )
     assert any(long_route in meta.get("entities", "") for meta in stored["metadatas"])
+    drawer_metas = [meta for meta in stored["metadatas"] if "chunk_index" in meta]
+    assert drawer_metas
+    assert all(meta["room"] == "garden" for meta in drawer_metas)
 
 
 def test_conversation_wildcard_admits_text_and_skips_binary(tmp_path):

@@ -644,6 +644,26 @@ class MempalaceConfig:
                     raise ValueError(f"invalid entity pattern '{label}': {exc}") from exc
                 self._entity_patterns.append((label, compiled))
 
+        self._convo_rooms = None
+        if "convo_rooms" in self._file_config:
+            configured_rooms = self._file_config["convo_rooms"]
+            if not isinstance(configured_rooms, list):
+                raise ValueError("convo_rooms must be a list")
+            self._convo_rooms = {}
+            for index, item in enumerate(configured_rooms):
+                name = item.get("name") if isinstance(item, dict) else None
+                keywords = item.get("keywords") if isinstance(item, dict) else None
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError(f"convo room entry {index} must provide a non-empty name")
+                name = name.strip()
+                if name in self._convo_rooms:
+                    raise ValueError(f"duplicate convo room name: {name}")
+                if not isinstance(keywords, list) or any(
+                    not isinstance(keyword, str) or not keyword.strip() for keyword in keywords
+                ):
+                    raise ValueError(f"convo room '{name}' keywords must be non-empty strings")
+                self._convo_rooms[name] = [keyword.strip().lower() for keyword in keywords]
+
     @property
     def readable_extensions(self):
         """Additional file suffixes accepted by the miners, if configured."""
@@ -678,6 +698,11 @@ class MempalaceConfig:
         return (
             value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 64
         )
+
+    @property
+    def convo_rooms(self):
+        """Configured room keywords, or ``None`` when built-in rooms apply."""
+        return self._convo_rooms
 
     @property
     def search_config_fingerprint(self) -> str:

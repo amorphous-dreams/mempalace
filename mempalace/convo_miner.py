@@ -615,7 +615,7 @@ def _keyword_matches(kw: str, tokens: set[str], sample_lower: str) -> bool:
     return bool(re.search(rf"\b{re.escape(kw)}\b", sample_lower))
 
 
-def detect_convo_room(content: str) -> str:
+def detect_convo_room(content: str, config=None) -> str:
     """Classify a conversation chunk into a topic room.
 
     Routes raw terminal/deploy log dumps to ``logs``, prefers specific rooms
@@ -629,6 +629,10 @@ def detect_convo_room(content: str) -> str:
     if _is_terminal_noise(sample):
         return "logs"
 
+    room_keywords = getattr(config, "convo_rooms", None) if config is not None else None
+    if room_keywords is None:
+        room_keywords = TOPIC_KEYWORDS
+
     sample_lower = sample.lower()
     raw_tokens = _WORD_TOKEN_RE.findall(sample_lower)
     tokens = set(raw_tokens)
@@ -637,14 +641,14 @@ def detect_convo_room(content: str) -> str:
             tokens.update(tok.split("-"))
 
     specific_scores: dict[str, int] = {}
-    for room, keywords in TOPIC_KEYWORDS.items():
+    for room, keywords in room_keywords.items():
         if room == "technical":
             continue
         score = sum(1 for kw in keywords if _keyword_matches(kw, tokens, sample_lower))
         if score > 0:
             specific_scores[room] = score
 
-    tech_keywords = TOPIC_KEYWORDS.get("technical", ())
+    tech_keywords = room_keywords.get("technical", ())
     tech_score = sum(
         _WEAK_TECHNICAL_WEIGHT if kw in _WEAK_TECHNICAL_KEYWORDS else 1.0
         for kw in tech_keywords
@@ -982,7 +986,7 @@ def _file_chunks_locked(
             elif room is not None:
                 chunk_room = room
             else:
-                chunk_room = chunk.get("room") or detect_convo_room(chunk["content"])
+                chunk_room = chunk.get("room") or detect_convo_room(chunk["content"], config=config)
                 room_counts_delta[chunk_room] += 1
             meta = {
                 "wing": wing,
@@ -1503,7 +1507,9 @@ def _mine_convos_impl(
             room = None
             if extract_mode != "general":
                 for chunk in chunks:
-                    chunk.setdefault("room", detect_convo_room(chunk["content"]))
+                    chunk.setdefault(
+                        "room", detect_convo_room(chunk["content"], config=palace_config)
+                    )
 
             if dry_run:
                 room_key = "memory_type" if extract_mode == "general" else "room"
