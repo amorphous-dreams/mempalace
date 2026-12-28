@@ -672,6 +672,14 @@ class MempalaceConfig:
         )
 
     @property
+    def entity_max_len(self):
+        """Maximum length for matches from configured entity patterns."""
+        value = self._file_config.get("entity_max_len", 64)
+        return (
+            value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 64
+        )
+
+    @property
     def search_config_fingerprint(self) -> str:
         """Stable digest of the effective search configuration for this process.
 

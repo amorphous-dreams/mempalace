@@ -178,6 +178,7 @@ def _entities_metadata(text, config=None):
         text,
         max_entities=config.entity_max if config is not None else 24,
         extra_patterns=config.entity_patterns if config is not None else (),
+        extra_pattern_max_len=config.entity_max_len if config is not None else 64,
     )
 
 

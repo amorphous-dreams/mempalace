@@ -41,18 +41,23 @@ def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp
             {
                 "readable_extensions": [".tid"],
                 "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
+                "entity_max_len": 90,
             }
         ),
         encoding="utf-8",
     )
     monkeypatch.setenv("MEMPALACE_CONFIG_DIR", str(config_dir))
+    long_route = "lar:///" + "a" * 83
     transcript.write_text(
         json.dumps(
             {
                 "type": "user",
                 "message": {
                     "role": "user",
-                    "content": "Please remember the route lar:///ha.ka.ba/settings for later.",
+                    "content": (
+                        "Please remember the route lar:///ha.ka.ba/settings and "
+                        f"{long_route} for later."
+                    ),
                 },
             }
         )
@@ -78,6 +83,7 @@ def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp
     assert any(
         "lar:///ha.ka.ba/settings" in meta.get("entities", "") for meta in stored["metadatas"]
     )
+    assert any(long_route in meta.get("entities", "") for meta in stored["metadatas"])
 
 
 def test_conversation_wildcard_admits_text_and_skips_binary(tmp_path):

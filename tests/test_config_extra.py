@@ -39,6 +39,7 @@ def test_extension_and_entity_config(tmp_path):
                 "readable_extensions": ["mem", ".TID"],
                 "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
                 "entity_max": 7,
+                "entity_max_len": 90,
             }
         ),
         encoding="utf-8",
@@ -51,6 +52,7 @@ def test_extension_and_entity_config(tmp_path):
         ("lar-address", r"lar:///[a-z0-9./-]+")
     ]
     assert cfg.entity_max == 7
+    assert cfg.entity_max_len == 90
 
 
 def test_readable_extensions_preserves_wildcard(tmp_path):
@@ -59,6 +61,10 @@ def test_readable_extensions_preserves_wildcard(tmp_path):
     )
 
     assert MempalaceConfig(config_dir=str(tmp_path)).readable_extensions == ["*"]
+
+
+def test_entity_max_len_defaults_to_64(tmp_path):
+    assert MempalaceConfig(config_dir=str(tmp_path)).entity_max_len == 64
 
 
 def test_bad_entity_regex_names_pattern_at_config_load(tmp_path):
