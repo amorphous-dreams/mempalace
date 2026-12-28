@@ -57,6 +57,50 @@ def test_scan_project_includes_php_ecosystem_files(tmp_path):
     assert scanned_files(tmp_path) == sorted(expected)
 
 
+def test_folder_config_extension_opens_mem_but_binary_is_refused(tmp_path):
+    project_root = (tmp_path / "project").resolve()
+    write_file(project_root / "plain.mem", "A readable text file with enough content.\n" * 4)
+    (project_root / "binary.mem").write_bytes(b"\x00\x01\xff" * 50)
+    write_file(project_root / "mempalace.yaml", "extra_extensions: [.mem]\n")
+    assert "plain.mem" not in scanned_files(project_root)
+
+    palace_path = str(tmp_path / "palace")
+    mine(str(project_root), palace_path)
+    from mempalace.palace import get_collection
+
+    stored = get_collection(palace_path).get(include=["metadatas"])
+    sources = {meta["source_file"] for meta in stored["metadatas"]}
+    assert str(project_root / "plain.mem") in sources
+    assert str(project_root / "binary.mem") not in sources
+
+
+def test_wildcard_extension_files_text_with_any_suffix_or_none(tmp_path):
+    from mempalace import palace as palace_module
+
+    project_root = (tmp_path / "project").resolve()
+    text_file = project_root / "invented.kapae"
+    no_suffix = project_root / "plainfile"
+    binary_file = project_root / "binary.kapae"
+    write_file(text_file, "An invented readable file under the extension wildcard.\n" * 4)
+    write_file(no_suffix, "A readable file without a suffix under the wildcard.\n" * 4)
+    binary_file.parent.mkdir(parents=True, exist_ok=True)
+    binary_file.write_bytes(b"text before\x00binary payload")
+
+    assert text_file not in scan_project(str(project_root))
+    write_file(project_root / "mempalace.yaml", 'extra_extensions: ["*"]\n')
+    assert text_file in scan_project(
+        str(project_root), respect_gitignore=False, extra_extensions=["*"]
+    )
+
+    palace_path = str(tmp_path / "palace")
+    mine(str(project_root), palace_path, respect_gitignore=False)
+    stored = palace_module.get_collection(palace_path).get(include=["metadatas"])
+    sources = {metadata["source_file"] for metadata in stored["metadatas"]}
+    assert str(text_file) in sources
+    assert str(no_suffix) in sources
+    assert str(binary_file) not in sources
+
+
 def test_project_mining():
     tmpdir = tempfile.mkdtemp()
     try:

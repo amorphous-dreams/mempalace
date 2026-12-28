@@ -639,6 +639,7 @@ class MempalaceProvider(MemoryProvider):  # type: ignore[misc]
     def __init__(self) -> None:
         # Config + lifecycle state
         self._config: Dict[str, Any] = {}
+        self._palace_config: Optional[MempalaceConfig] = None
         self._palace_path: str = ""
         self._collection_name: str = self.DEFAULT_COLLECTION_NAME
         self._wing_config: Dict[str, Any] = {}
@@ -718,6 +719,7 @@ class MempalaceProvider(MemoryProvider):  # type: ignore[misc]
             # provider agrees with `mempalace init`-managed setups instead
             # of hardcoding the default location.
             mempalace_config = MempalaceConfig()
+            self._palace_config = mempalace_config
             configured = self._config.get("palace_path") or mempalace_config.palace_path
             self._palace_path = str(Path(configured).expanduser())
             # Publish the resolved palace so the mcp_server passthrough
@@ -1308,6 +1310,7 @@ class MempalaceProvider(MemoryProvider):  # type: ignore[misc]
                         source_file=f"hermes-session:{session_id or 'unknown'}",
                         agent="hermes",
                         extra_metadata=extra,
+                        config=self._palace_config,
                     )
                 return
             except MineAlreadyRunning as exc:

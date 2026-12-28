@@ -89,6 +89,7 @@ def file_conversation_exchange(
     agent: str,
     authored_at: Optional[str] = None,
     extra_metadata: Optional[dict] = None,
+    config=None,
 ) -> Optional[str]:
     """File one verbatim conversation exchange as a single drawer.
 
@@ -141,7 +142,7 @@ def file_conversation_exchange(
         "chunk_index": 0,
         "added_by": agent,
         "filed_at": filed_at,
-        "entities": entities_metadata(text),
+        "entities": _entities_metadata(text, config),
         "authored_at": authored_at if authored_at is not None else filed_at,
         "ingest_mode": "convos",
         "extract_mode": "exchange",
@@ -169,6 +170,17 @@ CONVO_EXTENSIONS = {
     ".json",
     ".jsonl",
 }
+
+
+def _entities_metadata(text, config=None):
+    """Build conversation entity metadata from one configuration snapshot."""
+    return entities_metadata(
+        text,
+        max_entities=config.entity_max if config is not None else 24,
+        extra_patterns=config.entity_patterns if config is not None else (),
+        extra_pattern_max_len=config.entity_max_len if config is not None else 64,
+    )
+
 
 # Directories inside conversation sources that never hold conversations.
 # ``tool-results``: Claude Code pages large tool outputs to
@@ -603,7 +615,7 @@ def _keyword_matches(kw: str, tokens: set[str], sample_lower: str) -> bool:
     return bool(re.search(rf"\b{re.escape(kw)}\b", sample_lower))
 
 
-def detect_convo_room(content: str) -> str:
+def detect_convo_room(content: str, config=None) -> str:
     """Classify a conversation chunk into a topic room.
 
     Routes raw terminal/deploy log dumps to ``logs``, prefers specific rooms
@@ -617,6 +629,10 @@ def detect_convo_room(content: str) -> str:
     if _is_terminal_noise(sample):
         return "logs"
 
+    room_keywords = getattr(config, "convo_rooms", None) if config is not None else None
+    if room_keywords is None:
+        room_keywords = TOPIC_KEYWORDS
+
     sample_lower = sample.lower()
     raw_tokens = _WORD_TOKEN_RE.findall(sample_lower)
     tokens = set(raw_tokens)
@@ -625,14 +641,14 @@ def detect_convo_room(content: str) -> str:
             tokens.update(tok.split("-"))
 
     specific_scores: dict[str, int] = {}
-    for room, keywords in TOPIC_KEYWORDS.items():
+    for room, keywords in room_keywords.items():
         if room == "technical":
             continue
         score = sum(1 for kw in keywords if _keyword_matches(kw, tokens, sample_lower))
         if score > 0:
             specific_scores[room] = score
 
-    tech_keywords = TOPIC_KEYWORDS.get("technical", ())
+    tech_keywords = room_keywords.get("technical", ())
     tech_score = sum(
         _WEAK_TECHNICAL_WEIGHT if kw in _WEAK_TECHNICAL_KEYWORDS else 1.0
         for kw in tech_keywords
@@ -660,7 +676,9 @@ def detect_convo_room(content: str) -> str:
 # =============================================================================
 
 
-def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
+def scan_convos(
+    convo_dir: str, include_subagents: bool = False, extra_extensions: list = None
+) -> list:
     """Find all potential conversation files.
 
     Skips symlinks and oversized files. Each skipped symlink is logged to
@@ -676,6 +694,14 @@ def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
     or ``Subagents``), so directories like ``mysubagents`` or
     ``subagentsbackup`` are not affected.
     """
+    allowed_extensions = CONVO_EXTENSIONS | {
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
+        for extension in (extra_extensions or [])
+        if isinstance(extension, str) and extension.strip()
+    }
+    allow_any_extension = "*" in allowed_extensions
     # A direct conversation file is a valid source. For a file, feed only
     # its basename through the existing directory validation loop.
     requested_path = Path(convo_dir).expanduser()
@@ -702,7 +728,7 @@ def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
             ):
                 continue
             filepath = Path(root) / filename
-            if filepath.suffix.lower() in CONVO_EXTENSIONS:
+            if allow_any_extension or filepath.suffix.lower() in allowed_extensions:
                 # Skip symlinks and oversized files
                 if filepath.is_symlink():
                     rel = filepath.relative_to(convo_path).as_posix()
@@ -753,6 +779,23 @@ def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
                         file=sys.stderr,
                     )
                     continue
+                if allow_any_extension:
+                    from .fsio import read_source_text
+                    from .miner import _looks_binary
+
+                    try:
+                        content, _encoding, _mtime = read_source_text(
+                            filepath, max_bytes=MAX_FILE_SIZE
+                        )
+                    except OSError as exc:
+                        print(
+                            f"  SKIP: {filepath.name} (read error: {exc.strerror or exc})",
+                            file=sys.stderr,
+                        )
+                        continue
+                    if _looks_binary(content):
+                        print(f"  SKIP: {filepath.name} (binary content)", file=sys.stderr)
+                        continue
                 files.append(filepath)
     return files
 
@@ -884,6 +927,7 @@ def _file_chunks_locked(
     source_encoding: str = "utf-8",
     aaak_col=None,
     palace_path: Optional[str] = None,
+    config=None,
 ):
     """Lock the source file and replace its drawers in this extraction mode.
 
@@ -942,7 +986,7 @@ def _file_chunks_locked(
             elif room is not None:
                 chunk_room = room
             else:
-                chunk_room = chunk.get("room") or detect_convo_room(chunk["content"])
+                chunk_room = chunk.get("room") or detect_convo_room(chunk["content"], config=config)
                 room_counts_delta[chunk_room] += 1
             meta = {
                 "wing": wing,
@@ -952,7 +996,7 @@ def _file_chunks_locked(
                 "chunk_index": chunk["chunk_index"],
                 "added_by": agent,
                 "filed_at": filed_at,
-                "entities": entities_metadata(chunk["content"]),
+                "entities": _entities_metadata(chunk["content"], config),
                 "ingest_mode": "convos",
                 "extract_mode": extract_mode,
                 "normalize_version": NORMALIZE_VERSION,
@@ -1291,6 +1335,34 @@ def _open_convo_collection(
         return None
 
 
+def _compute_convo_tunnels_for_wings(wings, config) -> None:
+    """Refresh configured cross-wing tunnel kinds without failing a mine."""
+    if not config.convo_tunnels:
+        return
+    from .miner import _compute_entity_tunnels_for_wing, _compute_topic_tunnels_for_wing
+
+    for wing in wings:
+        try:
+            tunnels_added = _compute_topic_tunnels_for_wing(wing, config=config)
+            if tunnels_added:
+                print(f"\n  Topic tunnels: +{tunnels_added} cross-wing link(s)")
+        except Exception as exc:
+            print(
+                f"\n  WARNING: topic tunnel computation skipped — {exc}",
+                file=sys.stderr,
+            )
+
+        try:
+            entity_tunnels_added = _compute_entity_tunnels_for_wing(wing, config=config)
+            if entity_tunnels_added:
+                print(f"\n  Entity tunnels: +{entity_tunnels_added} cross-wing entity link(s)")
+        except Exception as exc:
+            print(
+                f"\n  WARNING: entity tunnel computation skipped — {exc}",
+                file=sys.stderr,
+            )
+
+
 def _mine_convos_impl(
     convo_dir: str,
     palace_path: str,
@@ -1324,7 +1396,11 @@ def _mine_convos_impl(
     filed_wings: Optional[dict] = {} if keep_wing or not wing else None
     wing = _resolve_wing(convo_path, wing)
 
-    files = scan_convos(convo_dir, include_subagents=include_subagents)
+    files = scan_convos(
+        convo_dir,
+        include_subagents=include_subagents,
+        extra_extensions=palace_config.readable_extensions,
+    )
 
     print(f"\n{'=' * 55}")
     print("  MemPalace Mine -- Conversations")
@@ -1459,7 +1535,9 @@ def _mine_convos_impl(
             room = None
             if extract_mode != "general":
                 for chunk in chunks:
-                    chunk.setdefault("room", detect_convo_room(chunk["content"]))
+                    chunk.setdefault(
+                        "room", detect_convo_room(chunk["content"], config=palace_config)
+                    )
 
             if dry_run:
                 room_key = "memory_type" if extract_mode == "general" else "room"
@@ -1496,6 +1574,7 @@ def _mine_convos_impl(
                 source_encoding=normalize_run.encoding,
                 aaak_col=aaak_col,
                 palace_path=palace_path,
+                config=palace_config,
             )
             if skipped:
                 files_skipped += 1
@@ -1522,6 +1601,9 @@ def _mine_convos_impl(
         # some Chroma builds and make the hallway fetch fail.
         for filed_wing, filed in wing_drawers.items():
             _compute_hallways_for_wing_safe(filed_wing, collection, filed, config=palace_config)
+
+        _compute_convo_tunnels_for_wings(wing_drawers, palace_config)
+
         _validate_palace_fts5_after_mine(palace_path, writes_since=writes_at_start)
 
     print(f"\n{'=' * 55}")

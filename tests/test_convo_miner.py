@@ -14,6 +14,7 @@ from mempalace.convo_miner import (
     _register_file,
     _resolve_wing,
     mine_convos,
+    scan_convos,
 )
 from mempalace.palace import (
     CONVO_CHUNKER_VERSION,
@@ -25,6 +26,142 @@ from mempalace.palace import (
 )
 
 _PREFETCH_SCOPE_THRESHOLD = palace._PREFETCH_SCOPE_THRESHOLD
+
+
+def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp_path):
+    transcript = tmp_path / "session.tid"
+    transcript.write_text("a complete readable conversation exchange", encoding="utf-8")
+    assert scan_convos(str(tmp_path)) == []
+    assert scan_convos(str(tmp_path), extra_extensions=[".tid"]) == [transcript]
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "readable_extensions": [".tid"],
+                "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
+                "entity_max_len": 90,
+                "convo_rooms": [{"name": "garden", "keywords": ["remember the route"]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMPALACE_CONFIG_DIR", str(config_dir))
+    long_route = "lar:///" + "a" * 83
+    transcript.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": (
+                        "Please remember the route lar:///ha.ka.ba/settings and "
+                        f"{long_route} for later."
+                    ),
+                },
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": "I will keep that route in mind for our next conversation.",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    palace_path = str(tmp_path / "palace")
+    mine_convos(str(transcript), palace_path, wing="test")
+    stored = palace.get_collection(palace_path).get(
+        where={"source_file": str(transcript.resolve())}, include=["metadatas"]
+    )
+
+    assert stored["metadatas"]
+    assert any(
+        "lar:///ha.ka.ba/settings" in meta.get("entities", "") for meta in stored["metadatas"]
+    )
+    assert any(long_route in meta.get("entities", "") for meta in stored["metadatas"])
+    drawer_metas = [meta for meta in stored["metadatas"] if "chunk_index" in meta]
+    assert drawer_metas
+    assert all(meta["room"] == "garden" for meta in drawer_metas)
+
+
+def test_conversation_wildcard_admits_text_and_skips_binary(tmp_path):
+    text_file = tmp_path / "invented.kapae"
+    no_suffix = tmp_path / "plainfile"
+    binary_file = tmp_path / "binary.kapae"
+    text_file.write_text("A text transcript with an invented extension.\n", encoding="utf-8")
+    no_suffix.write_text("A text transcript without any suffix.\n", encoding="utf-8")
+    binary_file.write_bytes(b"transcript\x00binary payload")
+
+    assert scan_convos(str(tmp_path)) == []
+    assert set(scan_convos(str(tmp_path), extra_extensions=["*"])) == {text_file, no_suffix}
+
+
+def test_conversation_tunnels_run_per_filed_wing_and_fail_independently(
+    monkeypatch, tmp_path, capsys
+):
+    from mempalace import convo_miner, miner
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(json.dumps({"convo_tunnels": True}), encoding="utf-8")
+    monkeypatch.setenv("MEMPALACE_CONFIG_DIR", str(config_dir))
+    convo_dir = tmp_path / "conversations"
+    convo_dir.mkdir()
+    for name in ("one.jsonl", "two.jsonl"):
+        records = [
+            {
+                "type": "user",
+                "message": {"role": "user", "content": f"Question from {name}?"},
+            },
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": f"A complete answer for the conversation in {name}.",
+                },
+            },
+        ]
+        (convo_dir / name).write_text(
+            "\n".join(json.dumps(record) for record in records), encoding="utf-8"
+        )
+
+    monkeypatch.setattr(
+        convo_miner,
+        "_target_wing",
+        lambda _collection, source_file, *_args: (
+            "wing_one" if source_file.endswith("one.jsonl") else "wing_two"
+        ),
+    )
+    monkeypatch.setattr(
+        convo_miner, "_compute_hallways_for_wing_safe", lambda *args, **kwargs: None
+    )
+    topic_calls = []
+    entity_calls = []
+
+    def fail_topic(wing, config=None):
+        topic_calls.append(wing)
+        raise RuntimeError("topic pass failed")
+
+    def fail_entity(wing, config=None):
+        entity_calls.append(wing)
+        raise RuntimeError("entity pass failed")
+
+    monkeypatch.setattr(miner, "_compute_topic_tunnels_for_wing", fail_topic)
+    monkeypatch.setattr(miner, "_compute_entity_tunnels_for_wing", fail_entity)
+
+    mine_convos(str(convo_dir), str(tmp_path / "palace"), wing="fallback")
+
+    assert sorted(topic_calls) == ["wing_one", "wing_two"]
+    assert sorted(entity_calls) == ["wing_one", "wing_two"]
+    errors = capsys.readouterr().err
+    assert errors.count("WARNING: topic tunnel computation skipped — topic pass failed") == 2
+    assert errors.count("WARNING: entity tunnel computation skipped — entity pass failed") == 2
 
 
 @pytest.mark.parametrize("earlier", ["2026-09-09T10:00:00+09:00", "not-a-date"])

@@ -624,6 +624,92 @@ class MempalaceConfig:
             if self._file_config_state == "unparsed":
                 _warn_unusable_config_once(self._config_file, self._file_config_problem)
 
+        # Compile configurable structural patterns once per config snapshot.
+        # Invalid expressions are configuration errors, and naming the entry
+        # makes a bad pattern straightforward to find in config.json.
+        self._entity_patterns = []
+        configured_patterns = self._file_config.get("entity_patterns", [])
+        if configured_patterns is not None:
+            if not isinstance(configured_patterns, list):
+                raise ValueError("entity_patterns must be a list")
+            for index, item in enumerate(configured_patterns):
+                name = item.get("name") if isinstance(item, dict) else None
+                regex = item.get("regex") if isinstance(item, dict) else None
+                label = name if isinstance(name, str) and name else f"entry {index}"
+                if not isinstance(regex, str):
+                    raise ValueError(f"entity pattern '{label}' must provide a regex string")
+                try:
+                    compiled = re.compile(regex)
+                except re.error as exc:
+                    raise ValueError(f"invalid entity pattern '{label}': {exc}") from exc
+                self._entity_patterns.append((label, compiled))
+
+        self._convo_rooms = None
+        if "convo_rooms" in self._file_config:
+            configured_rooms = self._file_config["convo_rooms"]
+            if not isinstance(configured_rooms, list):
+                raise ValueError("convo_rooms must be a list")
+            self._convo_rooms = {}
+            for index, item in enumerate(configured_rooms):
+                name = item.get("name") if isinstance(item, dict) else None
+                keywords = item.get("keywords") if isinstance(item, dict) else None
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError(f"convo room entry {index} must provide a non-empty name")
+                name = name.strip()
+                if name in self._convo_rooms:
+                    raise ValueError(f"duplicate convo room name: {name}")
+                if not isinstance(keywords, list) or any(
+                    not isinstance(keyword, str) or not keyword.strip() for keyword in keywords
+                ):
+                    raise ValueError(f"convo room '{name}' keywords must be non-empty strings")
+                self._convo_rooms[name] = [keyword.strip().lower() for keyword in keywords]
+
+    @property
+    def readable_extensions(self):
+        """Additional file suffixes accepted by the miners, if configured."""
+        values = self._file_config.get("readable_extensions", [])
+        if not isinstance(values, list):
+            return []
+        return sorted(
+            {
+                value.lower() if value == "*" or value.startswith(".") else f".{value.lower()}"
+                for value in values
+                if isinstance(value, str) and value.strip()
+            }
+        )
+
+    @property
+    def entity_patterns(self):
+        """Compiled configured entity patterns, in config order."""
+        return tuple(self._entity_patterns)
+
+    @property
+    def entity_max(self):
+        """Maximum structural entities to attach to one drawer."""
+        value = self._file_config.get("entity_max", 24)
+        return (
+            value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 24
+        )
+
+    @property
+    def entity_max_len(self):
+        """Maximum length for matches from configured entity patterns."""
+        value = self._file_config.get("entity_max_len", 64)
+        return (
+            value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 64
+        )
+
+    @property
+    def convo_rooms(self):
+        """Configured room keywords, or ``None`` when built-in rooms apply."""
+        return self._convo_rooms
+
+    @property
+    def convo_tunnels(self):
+        """Whether conversation mines refresh topic and entity tunnels."""
+        value = self._file_config.get("convo_tunnels", False)
+        return value if isinstance(value, bool) else False
+
     @property
     def search_config_fingerprint(self) -> str:
         """Stable digest of the effective search configuration for this process.

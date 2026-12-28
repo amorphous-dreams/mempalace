@@ -1884,6 +1884,7 @@ def process_file(
     mined_mtimes: Optional[dict] = None,
     aaak_col=None,
     palace_path: Optional[str] = None,
+    extra_extensions: Optional[list] = None,
 ) -> tuple:
     """Read, chunk, route, and file one file.
 
@@ -1917,6 +1918,21 @@ def process_file(
     if read_result is None:
         return 0, "general", None
     content, read_mtime, source_encoding = read_result
+
+    # A newly opted-in suffix may carry arbitrary binary payloads. Keep the
+    # stock reader's established behavior intact, while refusing NUL/control
+    # data for files admitted only through an extension setting.
+    extra_suffixes = {
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
+        for extension in (extra_extensions or [])
+        if isinstance(extension, str) and extension.strip()
+    }
+    if ("*" in extra_suffixes or filepath.suffix.lower() in extra_suffixes) and _looks_binary(
+        content
+    ):
+        return 0, "general", None
 
     content = content.strip()
     if len(content) < effective_min:
@@ -2065,6 +2081,14 @@ def process_file(
     return drawers_added, room, None
 
 
+def _looks_binary(content: str) -> bool:
+    """Detect obvious binary payloads without changing stock suffix handling."""
+    if "\x00" in content:
+        return True
+    controls = sum(ord(char) < 32 and char not in "\n\r\t\f" for char in content)
+    return bool(content) and controls / len(content) > 0.01
+
+
 # =============================================================================
 # SCAN PROJECT
 # =============================================================================
@@ -2075,6 +2099,7 @@ def scan_project(
     respect_gitignore: bool = True,
     include_ignored: list = None,
     exclude_patterns: list = None,
+    extra_extensions: list = None,
 ) -> list:
     """Return list of all readable file paths under ``project_dir``.
 
@@ -2093,6 +2118,14 @@ def scan_project(
     pruned via :func:`should_skip_dir`, independent of ``respect_gitignore``.
     """
     project_path = Path(project_dir).expanduser().resolve()
+    allowed_extensions = READABLE_EXTENSIONS | {
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
+        for extension in (extra_extensions or [])
+        if isinstance(extension, str) and extension.strip()
+    }
+    allow_any_extension = "*" in allowed_extensions
     files = []
     active_matchers = []
     matcher_cache = {}
@@ -2150,7 +2183,11 @@ def scan_project(
 
             if not force_include and filename in SKIP_FILENAMES:
                 continue
-            if filepath.suffix.lower() not in READABLE_EXTENSIONS and not exact_force_include:
+            if (
+                not allow_any_extension
+                and filepath.suffix.lower() not in allowed_extensions
+                and not exact_force_include
+            ):
                 continue
             if respect_gitignore and active_matchers and not force_include:
                 if is_gitignored(filepath, active_matchers, is_dir=False):
@@ -2396,6 +2433,14 @@ def _mine_impl(
     wing = wing_override or _project_wing(config.get("wing"), project_path)
     rooms = config.get("rooms", [{"name": "general", "description": "All project files"}])
     exclude_patterns = config.get("exclude_patterns", [])
+    extra_extensions = [
+        *palace_config.readable_extensions,
+        *(
+            config.get("extra_extensions", [])
+            if isinstance(config.get("extra_extensions", []), list)
+            else []
+        ),
+    ]
 
     if files is None:
         files = scan_project(
@@ -2403,6 +2448,7 @@ def _mine_impl(
             respect_gitignore=respect_gitignore,
             include_ignored=include_ignored,
             exclude_patterns=exclude_patterns,
+            extra_extensions=extra_extensions,
         )
     elif exclude_patterns:
         files = _apply_exclude_patterns_to_prescanned_files(
@@ -2471,6 +2517,7 @@ def _mine_impl(
                     closets_col=closets_col,
                     aaak_col=aaak_col,
                     palace_path=palace_path,
+                    extra_extensions=extra_extensions,
                     chunk_size=cfg_chunk_size,
                     chunk_overlap=cfg_chunk_overlap,
                     min_chunk_size=cfg_min_chunk_size,

@@ -3,6 +3,8 @@
 import json
 import os
 
+import pytest
+
 from mempalace.config import MempalaceConfig
 
 
@@ -28,6 +30,68 @@ def test_people_map_bad_json(tmp_path):
 def test_people_map_missing(tmp_path):
     cfg = MempalaceConfig(config_dir=str(tmp_path))
     assert cfg.people_map == {}
+
+
+def test_extension_and_entity_config(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps(
+            {
+                "readable_extensions": ["mem", ".TID"],
+                "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
+                "entity_max": 7,
+                "entity_max_len": 90,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = MempalaceConfig(config_dir=str(tmp_path))
+
+    assert cfg.readable_extensions == [".mem", ".tid"]
+    assert [(name, pattern.pattern) for name, pattern in cfg.entity_patterns] == [
+        ("lar-address", r"lar:///[a-z0-9./-]+")
+    ]
+    assert cfg.entity_max == 7
+    assert cfg.entity_max_len == 90
+
+
+def test_readable_extensions_preserves_wildcard(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps({"readable_extensions": ["*"]}), encoding="utf-8"
+    )
+
+    assert MempalaceConfig(config_dir=str(tmp_path)).readable_extensions == ["*"]
+
+
+def test_entity_max_len_defaults_to_64(tmp_path):
+    assert MempalaceConfig(config_dir=str(tmp_path)).entity_max_len == 64
+
+
+def test_convo_rooms_default_to_builtin_and_accept_config(tmp_path):
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_rooms is None
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_tunnels is False
+    (tmp_path / "config.json").write_text(
+        json.dumps(
+            {
+                "convo_rooms": [{"name": "garden", "keywords": ["Orchid"]}],
+                "convo_tunnels": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_rooms == {"garden": ["orchid"]}
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_tunnels is True
+
+
+def test_bad_entity_regex_names_pattern_at_config_load(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps({"entity_patterns": [{"name": "broken-route", "regex": "["}]}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="broken-route"):
+        MempalaceConfig(config_dir=str(tmp_path))
 
 
 def test_hall_keywords_default(tmp_path):

@@ -39,7 +39,9 @@ def _clean(token):
     return token.replace(";", " ").strip().strip("`.,:()[]{}<>\"'").strip()
 
 
-def extract_structural_entities(text, max_entities=_MAX_ENTITIES):
+def extract_structural_entities(
+    text, max_entities=_MAX_ENTITIES, extra_patterns=(), extra_pattern_max_len=_MAX_LEN
+):
     """Return up to ``max_entities`` structural entities from ``text``.
 
     Deterministic and order-stable: entities are ranked by occurrence count (ties broken
@@ -51,10 +53,14 @@ def extract_structural_entities(text, max_entities=_MAX_ENTITIES):
     counts = {}
     order = {}
     seq = 0
-    for pattern in (_BACKTICK, _URL, _PATH, _QUALIFIED, _CAMEL, _SNAKE):
+    patterns = tuple(
+        (pattern, _MAX_LEN) for pattern in (_BACKTICK, _URL, _PATH, _QUALIFIED, _CAMEL, _SNAKE)
+    )
+    patterns += tuple((pattern, extra_pattern_max_len) for _name, pattern in extra_patterns)
+    for pattern, max_len in patterns:
         for match in pattern.finditer(text):
             token = _clean(match.group(1) if pattern is _BACKTICK else match.group(0))
-            if not (_MIN_LEN <= len(token) <= _MAX_LEN):
+            if not (_MIN_LEN <= len(token) <= max_len):
                 continue
             key = token.lower()
             if key not in counts:
@@ -66,6 +72,15 @@ def extract_structural_entities(text, max_entities=_MAX_ENTITIES):
     return [order[k][1] for k in ranked[:max_entities]]
 
 
-def entities_metadata(text, max_entities=_MAX_ENTITIES):
+def entities_metadata(
+    text, max_entities=_MAX_ENTITIES, extra_patterns=(), extra_pattern_max_len=_MAX_LEN
+):
     """``;``-joined entity string for drawer metadata, or ``""`` when none are found."""
-    return ";".join(extract_structural_entities(text, max_entities=max_entities))
+    return ";".join(
+        extract_structural_entities(
+            text,
+            max_entities=max_entities,
+            extra_patterns=extra_patterns,
+            extra_pattern_max_len=extra_pattern_max_len,
+        )
+    )

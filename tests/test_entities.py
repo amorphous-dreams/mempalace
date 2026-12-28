@@ -1,5 +1,7 @@
 """Tests for no-LLM structural entity extraction."""
 
+import re
+
 from mempalace.entities import entities_metadata, extract_structural_entities
 
 
@@ -66,4 +68,33 @@ def test_metadata_is_semicolon_joined():
     md = entities_metadata(text)
     assert md == "one_thing;TwoThing"
     assert entities_metadata("") == ""
+
+
+def test_configured_patterns_are_additive_and_keep_the_default_order():
+    text = "lar:///ha.ka.ba/path and `MemoryStack`"
+    configured = [("lar-address", re.compile(r"lar:///[a-z0-9./-]+"))]
+
+    baseline = extract_structural_entities(text)
+    extended = extract_structural_entities(text, extra_patterns=configured)
+
+    assert "MemoryStack" in baseline
+    assert "lar:///ha.ka.ba/path" not in baseline
+    assert extended[:-1] == baseline
+    assert extended[-1] == "lar:///ha.ka.ba/path"
     assert entities_metadata("just plain prose with nothing structural") == ""
+
+
+def test_configured_pattern_max_length_is_configurable_but_builtins_stay_capped():
+    configured = re.compile(r"lar:///[a-z]+")
+    long_route = "lar:///" + "a" * 83
+    long_builtin = "Memory" + "Stack" * 17
+    text = f"{long_route} {long_builtin}"
+
+    assert len(long_route) == 90
+    assert extract_structural_entities(text, extra_patterns=[("route", configured)]) == []
+    entities = extract_structural_entities(
+        text, extra_patterns=[("route", configured)], extra_pattern_max_len=90
+    )
+    assert long_route in entities
+    assert long_builtin not in entities
+    assert long_builtin not in extract_structural_entities(long_builtin, extra_pattern_max_len=90)
