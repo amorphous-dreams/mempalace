@@ -438,6 +438,30 @@ def test_sync_turn_writes_canonical_drawer_metadata(initialized_provider):
     assert meta["extract_mode"] == "exchange"
 
 
+def test_sync_turn_uses_palace_entity_config(initialized_provider, tmp_path):
+    from mempalace.config import MempalaceConfig
+
+    config_dir = tmp_path / "mempalace"
+    config_dir.mkdir()
+    long_route = "lar:///" + "a" * 83
+    (config_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z]+"}],
+                "entity_max_len": 90,
+            }
+        ),
+        encoding="utf-8",
+    )
+    initialized_provider._palace_config = MempalaceConfig(config_dir=str(config_dir))
+
+    initialized_provider.sync_turn(f"Remember this address {long_route}", "I will.")
+
+    metas = _collection_snapshot(initialized_provider)
+    hermes_meta = next(meta for meta in metas if meta.get("source") == "hermes")
+    assert long_route in hermes_meta["entities"]
+
+
 def test_sync_turn_routes_to_configured_wing(initialized_provider):
     initialized_provider._wing_config = {"wing_dev": {"keywords": ["pytest"]}}
     initialized_provider.sync_turn("running pytest -q", "all passed")
