@@ -69,12 +69,19 @@ def test_entity_max_len_defaults_to_64(tmp_path):
 
 def test_convo_rooms_default_to_builtin_and_accept_config(tmp_path):
     assert MempalaceConfig(config_dir=str(tmp_path)).convo_rooms is None
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_tunnels is False
     (tmp_path / "config.json").write_text(
-        json.dumps({"convo_rooms": [{"name": "garden", "keywords": ["Orchid"]}]}),
+        json.dumps(
+            {
+                "convo_rooms": [{"name": "garden", "keywords": ["Orchid"]}],
+                "convo_tunnels": True,
+            }
+        ),
         encoding="utf-8",
     )
 
     assert MempalaceConfig(config_dir=str(tmp_path)).convo_rooms == {"garden": ["orchid"]}
+    assert MempalaceConfig(config_dir=str(tmp_path)).convo_tunnels is True
 
 
 def test_bad_entity_regex_names_pattern_at_config_load(tmp_path):

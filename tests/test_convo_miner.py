@@ -102,6 +102,68 @@ def test_conversation_wildcard_admits_text_and_skips_binary(tmp_path):
     assert set(scan_convos(str(tmp_path), extra_extensions=["*"])) == {text_file, no_suffix}
 
 
+def test_conversation_tunnels_run_per_filed_wing_and_fail_independently(
+    monkeypatch, tmp_path, capsys
+):
+    from mempalace import convo_miner, miner
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(json.dumps({"convo_tunnels": True}), encoding="utf-8")
+    monkeypatch.setenv("MEMPALACE_CONFIG_DIR", str(config_dir))
+    convo_dir = tmp_path / "conversations"
+    convo_dir.mkdir()
+    for name in ("one.jsonl", "two.jsonl"):
+        records = [
+            {
+                "type": "user",
+                "message": {"role": "user", "content": f"Question from {name}?"},
+            },
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": f"A complete answer for the conversation in {name}.",
+                },
+            },
+        ]
+        (convo_dir / name).write_text(
+            "\n".join(json.dumps(record) for record in records), encoding="utf-8"
+        )
+
+    monkeypatch.setattr(
+        convo_miner,
+        "_target_wing",
+        lambda _collection, source_file, *_args: (
+            "wing_one" if source_file.endswith("one.jsonl") else "wing_two"
+        ),
+    )
+    monkeypatch.setattr(
+        convo_miner, "_compute_hallways_for_wing_safe", lambda *args, **kwargs: None
+    )
+    topic_calls = []
+    entity_calls = []
+
+    def fail_topic(wing, config=None):
+        topic_calls.append(wing)
+        raise RuntimeError("topic pass failed")
+
+    def fail_entity(wing, config=None):
+        entity_calls.append(wing)
+        raise RuntimeError("entity pass failed")
+
+    monkeypatch.setattr(miner, "_compute_topic_tunnels_for_wing", fail_topic)
+    monkeypatch.setattr(miner, "_compute_entity_tunnels_for_wing", fail_entity)
+
+    mine_convos(str(convo_dir), str(tmp_path / "palace"), wing="fallback")
+
+    assert sorted(topic_calls) == ["wing_one", "wing_two"]
+    assert sorted(entity_calls) == ["wing_one", "wing_two"]
+    errors = capsys.readouterr().err
+    assert errors.count("WARNING: topic tunnel computation skipped — topic pass failed") == 2
+    assert errors.count("WARNING: entity tunnel computation skipped — entity pass failed") == 2
+
+
 @pytest.mark.parametrize("earlier", ["2026-09-09T10:00:00+09:00", "not-a-date"])
 def test_mine_convos_stores_latest_valid_authored_time(tmp_path, earlier):
     transcript = tmp_path / "session.jsonl"

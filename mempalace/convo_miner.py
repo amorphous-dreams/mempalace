@@ -1335,6 +1335,34 @@ def _open_convo_collection(
         return None
 
 
+def _compute_convo_tunnels_for_wings(wings, config) -> None:
+    """Refresh configured cross-wing tunnel kinds without failing a mine."""
+    if not config.convo_tunnels:
+        return
+    from .miner import _compute_entity_tunnels_for_wing, _compute_topic_tunnels_for_wing
+
+    for wing in wings:
+        try:
+            tunnels_added = _compute_topic_tunnels_for_wing(wing, config=config)
+            if tunnels_added:
+                print(f"\n  Topic tunnels: +{tunnels_added} cross-wing link(s)")
+        except Exception as exc:
+            print(
+                f"\n  WARNING: topic tunnel computation skipped — {exc}",
+                file=sys.stderr,
+            )
+
+        try:
+            entity_tunnels_added = _compute_entity_tunnels_for_wing(wing, config=config)
+            if entity_tunnels_added:
+                print(f"\n  Entity tunnels: +{entity_tunnels_added} cross-wing entity link(s)")
+        except Exception as exc:
+            print(
+                f"\n  WARNING: entity tunnel computation skipped — {exc}",
+                file=sys.stderr,
+            )
+
+
 def _mine_convos_impl(
     convo_dir: str,
     palace_path: str,
@@ -1573,6 +1601,9 @@ def _mine_convos_impl(
         # some Chroma builds and make the hallway fetch fail.
         for filed_wing, filed in wing_drawers.items():
             _compute_hallways_for_wing_safe(filed_wing, collection, filed, config=palace_config)
+
+        _compute_convo_tunnels_for_wings(wing_drawers, palace_config)
+
         _validate_palace_fts5_after_mine(palace_path, writes_since=writes_at_start)
 
     print(f"\n{'=' * 55}")

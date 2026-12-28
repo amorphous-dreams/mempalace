@@ -705,6 +705,12 @@ class MempalaceConfig:
         return self._convo_rooms
 
     @property
+    def convo_tunnels(self):
+        """Whether conversation mines refresh topic and entity tunnels."""
+        value = self._file_config.get("convo_tunnels", False)
+        return value if isinstance(value, bool) else False
+
+    @property
     def search_config_fingerprint(self) -> str:
         """Stable digest of the effective search configuration for this process.
 
