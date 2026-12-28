@@ -89,6 +89,7 @@ def file_conversation_exchange(
     agent: str,
     authored_at: Optional[str] = None,
     extra_metadata: Optional[dict] = None,
+    config=None,
 ) -> Optional[str]:
     """File one verbatim conversation exchange as a single drawer.
 
@@ -141,7 +142,7 @@ def file_conversation_exchange(
         "chunk_index": 0,
         "added_by": agent,
         "filed_at": filed_at,
-        "entities": entities_metadata(text),
+        "entities": _entities_metadata(text, config),
         "authored_at": authored_at if authored_at is not None else filed_at,
         "ingest_mode": "convos",
         "extract_mode": "exchange",
@@ -169,6 +170,16 @@ CONVO_EXTENSIONS = {
     ".json",
     ".jsonl",
 }
+
+
+def _entities_metadata(text, config=None):
+    """Build conversation entity metadata from one configuration snapshot."""
+    return entities_metadata(
+        text,
+        max_entities=config.entity_max if config is not None else 24,
+        extra_patterns=config.entity_patterns if config is not None else (),
+    )
+
 
 # Directories inside conversation sources that never hold conversations.
 # ``tool-results``: Claude Code pages large tool outputs to
@@ -660,7 +671,9 @@ def detect_convo_room(content: str) -> str:
 # =============================================================================
 
 
-def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
+def scan_convos(
+    convo_dir: str, include_subagents: bool = False, extra_extensions: list = None
+) -> list:
     """Find all potential conversation files.
 
     Skips symlinks and oversized files. Each skipped symlink is logged to
@@ -676,6 +689,11 @@ def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
     or ``Subagents``), so directories like ``mysubagents`` or
     ``subagentsbackup`` are not affected.
     """
+    allowed_extensions = CONVO_EXTENSIONS | {
+        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        for extension in (extra_extensions or [])
+        if isinstance(extension, str) and extension.strip()
+    }
     # A direct conversation file is a valid source. For a file, feed only
     # its basename through the existing directory validation loop.
     requested_path = Path(convo_dir).expanduser()
@@ -702,7 +720,7 @@ def scan_convos(convo_dir: str, include_subagents: bool = False) -> list:
             ):
                 continue
             filepath = Path(root) / filename
-            if filepath.suffix.lower() in CONVO_EXTENSIONS:
+            if filepath.suffix.lower() in allowed_extensions:
                 # Skip symlinks and oversized files
                 if filepath.is_symlink():
                     rel = filepath.relative_to(convo_path).as_posix()
@@ -884,6 +902,7 @@ def _file_chunks_locked(
     source_encoding: str = "utf-8",
     aaak_col=None,
     palace_path: Optional[str] = None,
+    config=None,
 ):
     """Lock the source file and replace its drawers in this extraction mode.
 
@@ -952,7 +971,7 @@ def _file_chunks_locked(
                 "chunk_index": chunk["chunk_index"],
                 "added_by": agent,
                 "filed_at": filed_at,
-                "entities": entities_metadata(chunk["content"]),
+                "entities": _entities_metadata(chunk["content"], config),
                 "ingest_mode": "convos",
                 "extract_mode": extract_mode,
                 "normalize_version": NORMALIZE_VERSION,
@@ -1324,7 +1343,11 @@ def _mine_convos_impl(
     filed_wings: Optional[dict] = {} if keep_wing or not wing else None
     wing = _resolve_wing(convo_path, wing)
 
-    files = scan_convos(convo_dir, include_subagents=include_subagents)
+    files = scan_convos(
+        convo_dir,
+        include_subagents=include_subagents,
+        extra_extensions=palace_config.readable_extensions,
+    )
 
     print(f"\n{'=' * 55}")
     print("  MemPalace Mine -- Conversations")
@@ -1496,6 +1519,7 @@ def _mine_convos_impl(
                 source_encoding=normalize_run.encoding,
                 aaak_col=aaak_col,
                 palace_path=palace_path,
+                config=palace_config,
             )
             if skipped:
                 files_skipped += 1

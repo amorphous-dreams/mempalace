@@ -3,6 +3,8 @@
 import json
 import os
 
+import pytest
+
 from mempalace.config import MempalaceConfig
 
 
@@ -28,6 +30,37 @@ def test_people_map_bad_json(tmp_path):
 def test_people_map_missing(tmp_path):
     cfg = MempalaceConfig(config_dir=str(tmp_path))
     assert cfg.people_map == {}
+
+
+def test_extension_and_entity_config(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps(
+            {
+                "readable_extensions": ["mem", ".TID"],
+                "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
+                "entity_max": 7,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = MempalaceConfig(config_dir=str(tmp_path))
+
+    assert cfg.readable_extensions == [".mem", ".tid"]
+    assert [(name, pattern.pattern) for name, pattern in cfg.entity_patterns] == [
+        ("lar-address", r"lar:///[a-z0-9./-]+")
+    ]
+    assert cfg.entity_max == 7
+
+
+def test_bad_entity_regex_names_pattern_at_config_load(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps({"entity_patterns": [{"name": "broken-route", "regex": "["}]}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="broken-route"):
+        MempalaceConfig(config_dir=str(tmp_path))
 
 
 def test_hall_keywords_default(tmp_path):

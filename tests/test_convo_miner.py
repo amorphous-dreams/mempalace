@@ -14,6 +14,7 @@ from mempalace.convo_miner import (
     _register_file,
     _resolve_wing,
     mine_convos,
+    scan_convos,
 )
 from mempalace.palace import (
     CONVO_CHUNKER_VERSION,
@@ -25,6 +26,58 @@ from mempalace.palace import (
 )
 
 _PREFETCH_SCOPE_THRESHOLD = palace._PREFETCH_SCOPE_THRESHOLD
+
+
+def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp_path):
+    transcript = tmp_path / "session.tid"
+    transcript.write_text("a complete readable conversation exchange", encoding="utf-8")
+    assert scan_convos(str(tmp_path)) == []
+    assert scan_convos(str(tmp_path), extra_extensions=[".tid"]) == [transcript]
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "readable_extensions": [".tid"],
+                "entity_patterns": [{"name": "lar-address", "regex": r"lar:///[a-z0-9./-]+"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMPALACE_CONFIG_DIR", str(config_dir))
+    transcript.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": "Please remember the route lar:///ha.ka.ba/settings for later.",
+                },
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": "I will keep that route in mind for our next conversation.",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    palace_path = str(tmp_path / "palace")
+    mine_convos(str(transcript), palace_path, wing="test")
+    stored = palace.get_collection(palace_path).get(
+        where={"source_file": str(transcript.resolve())}, include=["metadatas"]
+    )
+
+    assert stored["metadatas"]
+    assert any(
+        "lar:///ha.ka.ba/settings" in meta.get("entities", "") for meta in stored["metadatas"]
+    )
 
 
 @pytest.mark.parametrize("earlier", ["2026-09-09T10:00:00+09:00", "not-a-date"])

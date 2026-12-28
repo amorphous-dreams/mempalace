@@ -944,6 +944,19 @@ def scan_for_detection(project_dir: str, max_files: int = 10) -> list:
     not read back the rooms and entities the first run wrote.
     """
     project_path = Path(project_dir).expanduser().resolve()
+    from .config import MempalaceConfig
+    from .miner import load_config
+
+    project_config = load_config(str(project_path))
+    configured_extensions = MempalaceConfig().readable_extensions
+    project_extensions = project_config.get("extra_extensions", [])
+    if not isinstance(project_extensions, list):
+        project_extensions = []
+    readable_extensions = READABLE_EXTENSIONS | {
+        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        for extension in [*configured_extensions, *project_extensions]
+        if isinstance(extension, str) and extension.strip()
+    }
     prose_files = []
     all_files = []
 
@@ -956,7 +969,7 @@ def scan_for_detection(project_dir: str, max_files: int = 10) -> list:
             ext = filepath.suffix.lower()
             if ext in PROSE_EXTENSIONS:
                 prose_files.append(filepath)
-            elif ext in READABLE_EXTENSIONS:
+            elif ext in readable_extensions:
                 all_files.append(filepath)
 
     # Prefer prose files — fall back to all readable if too few prose files

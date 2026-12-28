@@ -624,6 +624,53 @@ class MempalaceConfig:
             if self._file_config_state == "unparsed":
                 _warn_unusable_config_once(self._config_file, self._file_config_problem)
 
+        # Compile configurable structural patterns once per config snapshot.
+        # Invalid expressions are configuration errors, and naming the entry
+        # makes a bad pattern straightforward to find in config.json.
+        self._entity_patterns = []
+        configured_patterns = self._file_config.get("entity_patterns", [])
+        if configured_patterns is not None:
+            if not isinstance(configured_patterns, list):
+                raise ValueError("entity_patterns must be a list")
+            for index, item in enumerate(configured_patterns):
+                name = item.get("name") if isinstance(item, dict) else None
+                regex = item.get("regex") if isinstance(item, dict) else None
+                label = name if isinstance(name, str) and name else f"entry {index}"
+                if not isinstance(regex, str):
+                    raise ValueError(f"entity pattern '{label}' must provide a regex string")
+                try:
+                    compiled = re.compile(regex)
+                except re.error as exc:
+                    raise ValueError(f"invalid entity pattern '{label}': {exc}") from exc
+                self._entity_patterns.append((label, compiled))
+
+    @property
+    def readable_extensions(self):
+        """Additional file suffixes accepted by the miners, if configured."""
+        values = self._file_config.get("readable_extensions", [])
+        if not isinstance(values, list):
+            return []
+        return sorted(
+            {
+                value.lower() if value.startswith(".") else f".{value.lower()}"
+                for value in values
+                if isinstance(value, str) and value.strip()
+            }
+        )
+
+    @property
+    def entity_patterns(self):
+        """Compiled configured entity patterns, in config order."""
+        return tuple(self._entity_patterns)
+
+    @property
+    def entity_max(self):
+        """Maximum structural entities to attach to one drawer."""
+        value = self._file_config.get("entity_max", 24)
+        return (
+            value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 24
+        )
+
     @property
     def search_config_fingerprint(self) -> str:
         """Stable digest of the effective search configuration for this process.

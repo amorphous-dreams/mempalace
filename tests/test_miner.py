@@ -57,6 +57,23 @@ def test_scan_project_includes_php_ecosystem_files(tmp_path):
     assert scanned_files(tmp_path) == sorted(expected)
 
 
+def test_folder_config_extension_opens_mem_but_binary_is_refused(tmp_path):
+    project_root = (tmp_path / "project").resolve()
+    write_file(project_root / "plain.mem", "A readable text file with enough content.\n" * 4)
+    (project_root / "binary.mem").write_bytes(b"\x00\x01\xff" * 50)
+    write_file(project_root / "mempalace.yaml", "extra_extensions: [.mem]\n")
+    assert "plain.mem" not in scanned_files(project_root)
+
+    palace_path = str(tmp_path / "palace")
+    mine(str(project_root), palace_path)
+    from mempalace.palace import get_collection
+
+    stored = get_collection(palace_path).get(include=["metadatas"])
+    sources = {meta["source_file"] for meta in stored["metadatas"]}
+    assert str(project_root / "plain.mem") in sources
+    assert str(project_root / "binary.mem") not in sources
+
+
 def test_project_mining():
     tmpdir = tempfile.mkdtemp()
     try:
