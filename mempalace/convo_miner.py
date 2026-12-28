@@ -690,10 +690,13 @@ def scan_convos(
     ``subagentsbackup`` are not affected.
     """
     allowed_extensions = CONVO_EXTENSIONS | {
-        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
         for extension in (extra_extensions or [])
         if isinstance(extension, str) and extension.strip()
     }
+    allow_any_extension = "*" in allowed_extensions
     # A direct conversation file is a valid source. For a file, feed only
     # its basename through the existing directory validation loop.
     requested_path = Path(convo_dir).expanduser()
@@ -720,7 +723,7 @@ def scan_convos(
             ):
                 continue
             filepath = Path(root) / filename
-            if filepath.suffix.lower() in allowed_extensions:
+            if allow_any_extension or filepath.suffix.lower() in allowed_extensions:
                 # Skip symlinks and oversized files
                 if filepath.is_symlink():
                     rel = filepath.relative_to(convo_path).as_posix()
@@ -771,6 +774,23 @@ def scan_convos(
                         file=sys.stderr,
                     )
                     continue
+                if allow_any_extension:
+                    from .fsio import read_source_text
+                    from .miner import _looks_binary
+
+                    try:
+                        content, _encoding, _mtime = read_source_text(
+                            filepath, max_bytes=MAX_FILE_SIZE
+                        )
+                    except OSError as exc:
+                        print(
+                            f"  SKIP: {filepath.name} (read error: {exc.strerror or exc})",
+                            file=sys.stderr,
+                        )
+                        continue
+                    if _looks_binary(content):
+                        print(f"  SKIP: {filepath.name} (binary content)", file=sys.stderr)
+                        continue
                 files.append(filepath)
     return files
 

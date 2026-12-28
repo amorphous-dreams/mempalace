@@ -80,6 +80,18 @@ def test_conversation_extensions_and_configured_entity_metadata(monkeypatch, tmp
     )
 
 
+def test_conversation_wildcard_admits_text_and_skips_binary(tmp_path):
+    text_file = tmp_path / "invented.kapae"
+    no_suffix = tmp_path / "plainfile"
+    binary_file = tmp_path / "binary.kapae"
+    text_file.write_text("A text transcript with an invented extension.\n", encoding="utf-8")
+    no_suffix.write_text("A text transcript without any suffix.\n", encoding="utf-8")
+    binary_file.write_bytes(b"transcript\x00binary payload")
+
+    assert scan_convos(str(tmp_path)) == []
+    assert set(scan_convos(str(tmp_path), extra_extensions=["*"])) == {text_file, no_suffix}
+
+
 @pytest.mark.parametrize("earlier", ["2026-09-09T10:00:00+09:00", "not-a-date"])
 def test_mine_convos_stores_latest_valid_authored_time(tmp_path, earlier):
     transcript = tmp_path / "session.jsonl"

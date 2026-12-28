@@ -53,6 +53,14 @@ def test_extension_and_entity_config(tmp_path):
     assert cfg.entity_max == 7
 
 
+def test_readable_extensions_preserves_wildcard(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps({"readable_extensions": ["*"]}), encoding="utf-8"
+    )
+
+    assert MempalaceConfig(config_dir=str(tmp_path)).readable_extensions == ["*"]
+
+
 def test_bad_entity_regex_names_pattern_at_config_load(tmp_path):
     (tmp_path / "config.json").write_text(
         json.dumps({"entity_patterns": [{"name": "broken-route", "regex": "["}]}),

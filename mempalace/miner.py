@@ -1923,11 +1923,15 @@ def process_file(
     # stock reader's established behavior intact, while refusing NUL/control
     # data for files admitted only through an extension setting.
     extra_suffixes = {
-        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
         for extension in (extra_extensions or [])
         if isinstance(extension, str) and extension.strip()
     }
-    if filepath.suffix.lower() in extra_suffixes and _looks_binary(content):
+    if ("*" in extra_suffixes or filepath.suffix.lower() in extra_suffixes) and _looks_binary(
+        content
+    ):
         return 0, "general", None
 
     content = content.strip()
@@ -2115,10 +2119,13 @@ def scan_project(
     """
     project_path = Path(project_dir).expanduser().resolve()
     allowed_extensions = READABLE_EXTENSIONS | {
-        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        extension.lower()
+        if extension == "*" or extension.startswith(".")
+        else f".{extension.lower()}"
         for extension in (extra_extensions or [])
         if isinstance(extension, str) and extension.strip()
     }
+    allow_any_extension = "*" in allowed_extensions
     files = []
     active_matchers = []
     matcher_cache = {}
@@ -2176,7 +2183,11 @@ def scan_project(
 
             if not force_include and filename in SKIP_FILENAMES:
                 continue
-            if filepath.suffix.lower() not in allowed_extensions and not exact_force_include:
+            if (
+                not allow_any_extension
+                and filepath.suffix.lower() not in allowed_extensions
+                and not exact_force_include
+            ):
                 continue
             if respect_gitignore and active_matchers and not force_include:
                 if is_gitignored(filepath, active_matchers, is_dir=False):

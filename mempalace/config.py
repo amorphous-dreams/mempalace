@@ -652,7 +652,7 @@ class MempalaceConfig:
             return []
         return sorted(
             {
-                value.lower() if value.startswith(".") else f".{value.lower()}"
+                value.lower() if value == "*" or value.startswith(".") else f".{value.lower()}"
                 for value in values
                 if isinstance(value, str) and value.strip()
             }
